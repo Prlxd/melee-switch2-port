@@ -121,6 +121,10 @@ change which button gives which input, so they are safe to use in Slippi Online.
 
 Default mapping: A, B, X, Y as labelled; Z = R; L = ZL; R = ZR; Start = +; D-pad as labelled.
 
+**GameCube controllers.** A GameCube controller (through an adapter, or Nintendo's Switch 2 GameCube
+controller) has analog L and R: light shield and partial trigger presses work as on a GameCube. Other
+controllers' triggers give full presses only; use the **Light shield** input for a light press.
+
 ## Settings
 
 `sdmc:/switch/melee/config.ini` is created on first start. Rumble, tap jump, resolution, logging, custom
