@@ -58,9 +58,9 @@ stack (Mesa 26.2.2, git-2d6a8aec8b).
    `POPPINS_DIR` to its folder if it is not in `/usr/share/fonts/truetype/google-fonts`):
    ```sh
    L=/path/to/this-repo/switch2/launcher
-   python3 $L/make.py 0.9a .              # the game picker: port/switch2/launcher_art.h, and icon.jpg
-   python3 $L/options_art.py 0.9a .       # the options screen: port/switch2/options_art.h
-   python3 $L/prewarm_screen.py 0.9a .    # the loading screens: port/switch2/prewarm_art.h
+   python3 $L/make.py 0.9.5 .              # the game picker: port/switch2/launcher_art.h, and icon.jpg
+   python3 $L/options_art.py 0.9.5 .       # the options screen: port/switch2/options_art.h
+   python3 $L/prewarm_screen.py 0.9.5 .    # the loading screens: port/switch2/prewarm_art.h
    python3 $L/slippi_sys.py .             # Slippi's menu files: port/switch2/slippi_sys_files.h
    python3 tools/native_recording_codes.py port/switch2/native_recording_codes.h   # replay header codes
    ```

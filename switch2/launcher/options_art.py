@@ -8,14 +8,16 @@ MU=sys.argv[2] if len(sys.argv)>2 else '/home/claude/src/mu'
 K=3; W,H=1280,720; G=os.environ.get('POPPINS_DIR','/usr/share/fonts/truetype/google-fonts')+'/'
 def F(n,s): return ImageFont.truetype(G+'Poppins-%s.ttf'%n,int(s*K))
 BG=(51,51,51); CY=(125,228,247); WH=(255,255,255); DIM=(150,150,150)
-ROWS=['Rumble','Tap jump','Scale','Logging','Custom textures']
-VALUES=['On','Off','1x','1.5x','2x','3x','4x']
+ROWS=['Rumble','Tap jump','Scale','Logging','Custom textures','Slippi replays','Controls']
+VALUES=['On','Off','1x','1.5x','2x','3x','4x','Set up']
 DESC=['Controller rumble. Melee’s own per-player Rumble option also applies.',
       'On: pushing the stick up jumps, as in the original game. Off: only X and Y jump.',
       'Internal resolution. Every setting holds 60 fps; 4x is the sharpest.',
-      'Writes boot.log and gl.log to sdmc:/melee/, for reporting a problem.',
-      'Dolphin-format texture packs (downloaded separately), each in its own folder in sdmc:/melee/textures/.']
-Y0,DY,LABEL_RX,VALUE_CX=212,64,600,790; DESC_Y=550
+      'Writes boot.log and gl.log to sdmc:/switch/melee/logs/, for reporting a problem.',
+      'Dolphin-format texture packs (downloaded separately), each in its own folder in sdmc:/switch/melee/textures/.',
+      'On: every Slippi Online game is saved as a .slp replay in sdmc:/switch/melee/replays/. Off saves space.',
+      'Which Switch button does what, for each player. Press A to open.']
+Y0,DY,LABEL_RX,VALUE_CX=196,52,600,790; DESC_Y=560
 def canvas(): return Image.new('RGBA',(W*K,H*K),(0,0,0,0))
 def key(d,x,y,kk,label,f=None):
     f=f or F('Light',20)
@@ -38,7 +40,7 @@ for i,r in enumerate(ROWS):
 fk=F('Light',20); items=[('UD','Choose'),('LR','Change'),('B','Back')]
 x=(W-(sum(46+d.textlength(l,font=fk)/K+40 for _,l in items)-40))/2
 for kk,l in items: x=key(d,x,628,kk,l)
-d.text((W/2*K,690*K),'Saved to sdmc:/melee/config.ini as you change it.',font=F('Light',16),fill=(170,170,170,255),anchor='mm')
+d.text((W/2*K,690*K),'Saved to sdmc:/switch/melee/config.ini as you change it.',font=F('Light',16),fill=(170,170,170,255),anchor='mm')
 bg=bg.resize((W,H),Image.LANCZOS).convert('RGB')
 def sprite(draw_fn,w,h):
     im=Image.new('RGBA',(w*K,h*K),(0,0,0,0)); draw_fn(ImageDraw.Draw(im),w,h); return im.resize((w,h),Image.LANCZOS)
@@ -74,9 +76,94 @@ out.append('static const OptSprite opt_label[%d] = {%s};\n'%(len(ROWS),','.join(
 out.append('static const OptSprite opt_value[%d] = {%s};\n'%(len(VALUES),','.join(ref('value%d'%i) for i in range(len(VALUES)))))
 out.append('static const OptSprite opt_value_sel[%d] = {%s};\n'%(len(VALUES),','.join(ref('valuesel%d'%i) for i in range(len(VALUES)))))
 out.append('static const OptSprite opt_desc[%d] = {%s};\n'%(len(ROWS),','.join(ref('desc%d'%i) for i in range(len(ROWS)))))
+# ---- the controls screen: three cards (buttons, shoulders, D-pad), one GameCube input per row with the
+# Switch button that gives it as a tag on the right. Rows keep the port's input order (host_switch.cpp
+# kGcInputs): A B X Y Z L R, light shield, Start, D-pad up down left right.
+GC=['A','B','X','Y','Z','L','R','Light shield','Start','Up','Down','Left','Right']
+SW=['A','B','X','Y','L','R','ZL','ZR','+','−','Up','Down','Left','Right','L-stick click','R-stick click','—']
+CARDS=[('BUTTONS',[0,1,2,3,8]),('SHOULDERS',[4,5,6,7]),('D-PAD',[9,10,11,12])]
+CDESC={7:'Light shield: a light L press (the analog shield), like pressing a GameCube trigger part way.'}
+CARD=(62,62,66); SELROW=(80,80,86)
+CW,GAP,CTOP,RDY=360,28,186,54; CX0=(W-3*CW-2*GAP)//2; CTAB_Y=140; CDESC_Y=578
+row_x=[0]*len(GC); row_y=[0]*len(GC); row_card=[0]*len(GC); row_pos=[0]*len(GC)
+for c,(_,rows) in enumerate(CARDS):
+    for k,r in enumerate(rows): row_x[r]=CX0+c*(CW+GAP); row_y[r]=CTOP+76+k*RDY; row_card[r]=c; row_pos[r]=k
+cbg=Image.new('RGBA',(W*K,H*K),BG+(255,)); d=ImageDraw.Draw(cbg)
+t='MELEE'; f=F('Light',22); f2=F('Medium',22); tw=d.textlength(t,font=f)/K
+d.text((26*K,34*K),t,font=f,fill=WH+(255,),anchor='lm'); d.text(((26+tw+8)*K,34*K),'SWITCH 2 PORT',font=f2,fill=CY+(255,),anchor='lm')
+d.text(((W-26)*K,34*K),'v'+VER+'  ·  Prlxd',font=F('Light',16),fill=(200,200,200,255),anchor='rm')
+d.text((W/2*K,84*K),'Controls',font=F('Light',40),fill=WH+(255,),anchor='mm')
+for c,(name,rows) in enumerate(CARDS):
+    x=CX0+c*(CW+GAP); h=56+len(rows)*RDY
+    d.rounded_rectangle([x*K,CTOP*K,(x+CW)*K,(CTOP+h)*K],radius=18*K,fill=CARD+(255,))
+    d.text(((x+22)*K,(CTOP+30)*K),name,font=F('Medium',15),fill=CY+(255,),anchor='lm')
+    for r in rows: d.text(((x+24)*K,row_y[r]*K),GC[r],font=F('Light',22),fill=(210,210,210,255),anchor='lm')
+items=[('L','R','Player'),('UD','','Choose'),('A','','Change'),('Y','','Clear'),('X','','Defaults'),('B','','Back')]
+fk2=F('Light',20)
+def items_width():
+    w=0
+    for a,b,l in items: w+=46+(40 if b else 0)+d.textlength(l,font=fk2)/K+30
+    return w-30
+x=(W-items_width())/2
+for a,b,l in items:
+    if b: key(d,x,622,a,''); x+=40
+    x=key(d,x,622,b or a,l)-10
+d.text((W/2*K,688*K),'Saved to sdmc:/switch/melee/config.ini as you change it. Press + and − together in a game to quit.',font=F('Light',15),fill=(160,160,160,255),anchor='mm')
+cbg=cbg.resize((W,H),Image.LANCZOS).convert('RGB')
+def selrow(d,w,h): d.rounded_rectangle([0,0,w*K-1,h*K-1],radius=12*K,fill=SELROW+(255,))
+add('cband',sprite(selrow,CW-20,48))
+for i,r in enumerate(GC):
+    def lab(d,w,h,r=r): d.text((0,h/2*K),r,font=F('Regular',22),fill=WH+(255,),anchor='lm')
+    add('clabel%d'%i,sprite(lab,200,44))
+CHIP_W=150
+def chip(d,w,h,t,sel,none):
+    f=F('Medium' if sel else 'Regular',19); tw2=max(64,d.textlength(t,font=f)/K+28)
+    fill=CY if sel else ((70,70,74) if none else (90,90,96)); col=BG if sel else ((140,140,140) if none else WH)
+    d.rounded_rectangle([(w-tw2)/2*K,(h/2-16)*K,(w+tw2)/2*K,(h/2+16)*K],radius=16*K,fill=fill+(255,)); d.text((w/2*K,h/2*K),t,font=f,fill=col+(255,),anchor='mm')
+for j,v in enumerate(SW):
+    add('cvalue%d'%j,sprite(lambda d,w,h,v=v: chip(d,w,h,v,False,v=='—'),CHIP_W,40))
+    add('cvaluesel%d'%j,sprite(lambda d,w,h,v=v: chip(d,w,h,v,True,v=='—'),CHIP_W,40))
+def capture(d,w,h):
+    f=F('Medium',18); tw2=d.textlength('Press a button…',font=f)/K+30
+    d.rounded_rectangle([(w-tw2)*K,(h/2-16)*K,w*K-1,(h/2+16)*K],radius=16*K,fill=(255,214,120,255)); d.text(((w-tw2/2)*K,h/2*K),'Press a button…',font=f,fill=BG+(255,),anchor='mm')
+add('ccapture',sprite(capture,200,40))
+for p in range(4):
+    def tab(d,w,h,p=p,sel=False):
+        if sel: d.rounded_rectangle([0,0,w*K-1,h*K-1],radius=20*K,fill=CY+(255,))
+        else: d.rounded_rectangle([0,0,w*K-1,h*K-1],radius=20*K,outline=(110,110,110,255),width=2*K)
+        d.text((w/2*K,h/2*K),'Player %d'%(p+1),font=F('Medium' if sel else 'Light',20),fill=(BG if sel else (200,200,200))+(255,),anchor='mm')
+    add('ctab%d'%p,sprite(tab,140,40)); add('ctabsel%d'%p,sprite(lambda d,w,h,p=p: tab(d,w,h,p,True),140,40))
+for i,t in CDESC.items():
+    def desc(d,w,h,t=t): d.text((w/2*K,h/2*K),t,font=F('Light',19),fill=(215,215,215,255),anchor='mm')
+    add('cdesc%d'%i,sprite(desc,1100,40))
+z=zlib.compress(cbg.tobytes(),9); out.append('static const uint8_t ctl_bg[] = {%s};\n'%','.join(map(str,z)))
+for name,im in sprites:
+    if name.startswith('c') and 'optpx_'+name+'[]' not in ''.join(out):
+        z=zlib.compress(im.tobytes(),9); out.append('static const uint8_t optpx_%s[] = {%s};\n'%(name,','.join(map(str,z))))
+out.append('// The controls screen: each row\'s card (x, width %d), its centre y, and its place in the card.\n'%CW)
+out.append('static const int ctl_rows = %d, ctl_values = %d, ctl_light_row = 7, ctl_card_w = %d, ctl_tab_y = %d, ctl_desc_y = %d;\n'%(len(GC),len(SW),CW,CTAB_Y,CDESC_Y))
+out.append('static const int ctl_row_x[%d] = {%s}, ctl_row_y[%d] = {%s};\n'%(len(GC),','.join(map(str,row_x)),len(GC),','.join(map(str,row_y))))
+out.append('static const int ctl_cards = 3, ctl_card_rows[3][5] = {%s};   // rows of each card, -1 past the end\n'%','.join('{%s}'%','.join(map(str,rows+[-1]*(5-len(rows)))) for _,rows in CARDS))
+out.append('static const OptSprite ctl_band = %s, ctl_capture = %s, ctl_light_desc = %s;\n'%(ref('cband'),ref('ccapture'),ref('cdesc7')))
+out.append('static const OptSprite ctl_label[%d] = {%s};\n'%(len(GC),','.join(ref('clabel%d'%i) for i in range(len(GC)))))
+out.append('static const OptSprite ctl_value[%d] = {%s};\n'%(len(SW),','.join(ref('cvalue%d'%i) for i in range(len(SW)))))
+out.append('static const OptSprite ctl_value_sel[%d] = {%s};\n'%(len(SW),','.join(ref('cvaluesel%d'%i) for i in range(len(SW)))))
+out.append('static const OptSprite ctl_tab[4] = {%s};\n'%','.join(ref('ctab%d'%i) for i in range(4)))
+out.append('static const OptSprite ctl_tab_sel[4] = {%s};\n'%','.join(ref('ctabsel%d'%i) for i in range(4)))
+# preview: player 1, Z selected, defaults
+cp=cbg.convert('RGBA'); S=dict(sprites)
+def cpaste(im,x,y): cp.alpha_composite(im,(int(x),int(y)))
+dflt=[0,1,2,3,5,6,7,16,8,10,11,12,13]
+for p in range(4): cpaste(S[('ctabsel%d' if p==0 else 'ctab%d')%p],W/2-300+p*150+5,CTAB_Y-20)
+sel=4
+for r in range(len(GC)):
+    x,y=row_x[r],row_y[r]
+    if r==sel: cpaste(S['cband'],x+10,y-24); cpaste(S['clabel%d'%r],x+24,y-22)
+    cpaste(S[('cvaluesel%d' if r==sel else 'cvalue%d')%dflt[r]],x+CW-24-50-CHIP_W/2,y-20)
+cp.convert('RGB').save(os.path.join(HERE,'preview','controls_preview.png'))
 open(os.path.join(MU,'port','switch2','options_art.h'),'w').write(''.join(out))
 # a preview: row 2 (Scale) selected at 2x, the rest at their defaults
-pv=bg.convert('RGBA'); S=dict(sprites); state=[1,0,4,1,1]; sel=2
+pv=bg.convert('RGBA'); S=dict(sprites); state=[1,0,4,1,1,0,7]; sel=2
 def paste(im,x,y): pv.alpha_composite(im,(int(x),int(y)))
 paste(S['band'],LABEL_RX-320,Y0+sel*DY-29)
 for i in range(len(ROWS)):
@@ -84,5 +171,5 @@ for i in range(len(ROWS)):
     if i==sel: paste(S['label%d'%i],LABEL_RX-260,y-25)
     v=S[('valuesel%d' if i==sel else 'value%d')%state[i]]; paste(v,VALUE_CX-100,y-25)
 paste(S['desc%d'%sel],W/2-550,DESC_Y-20)
-pv.convert('RGB').save(os.path.join(HERE,'options_preview.png'))
+os.makedirs(os.path.join(HERE,'preview'),exist_ok=True); pv.convert('RGB').save(os.path.join(HERE,'preview','options_preview.png'))
 print(os.path.getsize(os.path.join(MU,'port','switch2','options_art.h')))

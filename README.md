@@ -6,7 +6,7 @@ Based on [melee-unlocked](https://github.com/hero88go/melee-unlocked).
 
 ![The game picker](docs/picker.png)
 
-**Status: beta (v0.9a).** Slippi Online is new and still being tested: see [Slippi Online](#slippi-online).
+**Status: beta (v0.9.5).** Slippi Online is new and still being tested: see [Slippi Online](#slippi-online).
 
 ## You must supply your own game
 
@@ -70,7 +70,7 @@ The first start shows a picker with three choices:
 
 - **A** starts the highlighted game and makes it your default.
 - **Y** starts it this once.
-- **X** opens the options (rumble, tap jump, resolution, logging). Changes are saved as you make them.
+- **X** opens the options (rumble, tap jump, resolution, custom textures, Slippi replays, button controls). Changes are saved as you make them.
 - After you set a default it starts straight away. To get the picker back, **press L just after launching**.
 
 20XX Tournament Edition needs no extra files. Its settings are in **VS Mode > Tournament Melee**.
@@ -93,7 +93,8 @@ matchmaking with rollback netcode, against players on Slippi Dolphin (PC) or on 
 `user.json` is your account's key: do not share it or post it with logs.
 
 **Replays.** Every Slippi Online game is saved as a `.slp` replay in `sdmc:/switch/melee/replays/`, which
-the Slippi Launcher on a PC can play.
+the Slippi Launcher on a PC can play. To save space, turn **Slippi replays** off in the options screen
+(or set `slippireplays=0`).
 
 **What to know:**
 
@@ -112,10 +113,18 @@ frame where the games disagreed.
 
 - **+ and - together**: quit to the homebrew menu.
 
+**Button mapping.** Each player's buttons can be changed in the options screen (**X** in the picker,
+then **Controls**). Pick a GameCube input and press the Switch button you want for it. There is also a
+**Light shield** input (a light analog L press, like pressing a GameCube trigger part way), unassigned by
+default. **L/R** switch player, **Y** clears an input, **X** restores that player's defaults. Mappings only
+change which button gives which input, so they are safe to use in Slippi Online.
+
+Default mapping: A, B, X, Y as labelled; Z = R; L = ZL; R = ZR; Start = +; D-pad as labelled.
+
 ## Settings
 
-`sdmc:/switch/melee/config.ini` is created on first start. Rumble, tap jump, resolution, logging and custom
-textures can also be changed from the picker's options screen (**X**).
+`sdmc:/switch/melee/config.ini` is created on first start. Rumble, tap jump, resolution, logging, custom
+textures, Slippi replays and the button mapping can also be changed from the picker's options screen (**X**).
 
 | Setting | Meaning |
 |---|---|
@@ -126,6 +135,8 @@ textures can also be changed from the picker's options screen (**X**).
 | `boot` | `ask`, `normal`, `te` or `slippi`. |
 | `hdtextures` | Custom textures: `1` loads Dolphin-format texture packs from `sdmc:/switch/melee/textures/` (see below). Off by default. |
 | `vertexthread` | `1` (the default) decodes the game's vertex data on a processor core of its own, which keeps the results screen after a 4-player match at 60 fps. `0` keeps it on the game's thread. |
+| `slippireplays` | `1` (the default) saves a `.slp` replay of every Slippi Online game, `0` saves none. |
+| `controls1` … `controls4` | Each player's button mapping, written by the Controls screen: the Switch button for A, B, X, Y, Z, L, R, light shield, Start, D-pad up, down, left, right, in that order (`-` = none). Delete the line for the defaults. |
 | `logging` | `1` writes log files for reporting a problem. Off by default. |
 | `crashtrail` | `1` also records what ran just before a crash. Slows the game; leave at `0`. |
 

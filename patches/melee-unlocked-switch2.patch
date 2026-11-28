@@ -3067,10 +3067,10 @@ index 0000000..8eefa03
 +} // namespace linux_renderer
 diff --git a/port/switch2/host_switch.cpp b/port/switch2/host_switch.cpp
 new file mode 100644
-index 0000000..a1b00c2
+index 0000000..4d17597
 --- /dev/null
 +++ b/port/switch2/host_switch.cpp
-@@ -0,0 +1,2002 @@
+@@ -0,0 +1,2124 @@
 +// Switch 2 (kaiHEN NRO) machine services for the native source game.
 +// Boot-test stage: memory, disc, timing, audio DSP, memory card and pads; no renderer yet.
 +// Derived from port/linux/host_services.cpp.
@@ -3098,7 +3098,7 @@ index 0000000..a1b00c2
 +#include "native_recording_codes.h"
 +#include "slippi_net.h"
 +#include "options_art.h"   // the options screen (launcher/options_art.py)
-+#define MU_APP_VERSION "0.9a"
++#define MU_APP_VERSION "0.9.5"
 +extern "C" int mu_crumbs_on;   // 1.0 = fully working; also APP_VERSION in the NRO Makefile
 +#ifdef MU_SWITCH_GRAPHICS
 +#include "gx_shader.h"
@@ -3629,6 +3629,45 @@ index 0000000..a1b00c2
 +  }
 +}
 +
++// ---- Controls: which Switch button gives each GameCube input, per player (config.ini controls1..4,
++// set on the picker's Controls screen). Rows as on that screen (options_art.h ctl_label).
++struct GcInput { uint16_t button; int trigger; };   // trigger: 1 L full, 2 R full, 3 a light L press
++const GcInput kGcInputs[13] = {
++  {0x0100, 0}, {0x0200, 0}, {0x0400, 0}, {0x0800, 0}, {0x0010, 0},   // A B X Y Z
++  {0x0040, 1}, {0x0020, 2}, {0, 3}, {0x1000, 0},                       // L R, light shield, Start
++  {0x0008, 0}, {0x0004, 0}, {0x0001, 0}, {0x0002, 0},                  // D-pad up down left right
++};
++// Switch buttons, in the order of the screen's names (options_art.h ctl_value); the last is "none".
++const u64 kSwitchButtons[16] = {
++  HidNpadButton_A, HidNpadButton_B, HidNpadButton_X, HidNpadButton_Y, HidNpadButton_L, HidNpadButton_R,
++  HidNpadButton_ZL, HidNpadButton_ZR, HidNpadButton_Plus, HidNpadButton_Minus, HidNpadButton_Up,
++  HidNpadButton_Down, HidNpadButton_Left, HidNpadButton_Right, HidNpadButton_StickL, HidNpadButton_StickR,
++};
++const char* const kSwitchNames[17] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "Plus", "Minus", "Up", "Down",
++                                       "Left", "Right", "LStick", "RStick", "-"};
++constexpr int kNone = 16;
++// The port's layout before the Controls screen: R is Z, ZL and ZR a full L and R, + Start.
++const int kDefaultControls[13] = {0, 1, 2, 3, 5, 6, 7, kNone, 8, 10, 11, 12, 13};
++int g_controls[4][13];
++std::string controls_text(const int map[13]) {
++  std::string t;
++  for (int i = 0; i < 13; ++i) { if (i) t += ','; t += kSwitchNames[map[i]]; }
++  return t;
++}
++void load_controls(int player, int map[13]) {
++  std::memcpy(map, kDefaultControls, sizeof kDefaultControls);
++  const std::string v = ::config_value(("controls" + std::to_string(player + 1)).c_str());
++  size_t at = 0;
++  for (int i = 0; i < 13 && at <= v.size(); ++i) {
++    const size_t comma = v.find(',', at);
++    const std::string name = v.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
++    // config_value() gives values in lower case: compare without case.
++    for (int k = 0; k <= kNone; ++k) if (strcasecmp(name.c_str(), kSwitchNames[k]) == 0) map[i] = k;
++    if (comma == std::string::npos) break;
++    at = comma + 1;
++  }
++}
++
 +void h_pad_read(MuPadStatus out[4]) {
 +  if (!out) return;
 +  pump_events();
@@ -3639,12 +3678,15 @@ index 0000000..a1b00c2
 +    if (!padIsConnected(&pads[port])) continue;
 +    pad.err = 0;
 +    const u64 b = padGetButtons(&pads[port]);
-+    auto map = [&](u64 sw, uint16_t gc) { if (b & sw) pad.button |= gc; };
-+    map(HidNpadButton_A, 0x0100); map(HidNpadButton_B, 0x0200);
-+    map(HidNpadButton_X, 0x0400); map(HidNpadButton_Y, 0x0800);
-+    map(HidNpadButton_Plus, 0x1000); map(HidNpadButton_R, 0x0010);   // R = Z
-+    map(HidNpadButton_Left, 0x0001); map(HidNpadButton_Right, 0x0002);
-+    map(HidNpadButton_Down, 0x0004); map(HidNpadButton_Up, 0x0008);
++    for (int i = 0; i < 13; ++i) {
++      const int sw = g_controls[port][i];
++      if (sw == kNone || !(b & kSwitchButtons[sw])) continue;
++      const GcInput& in = kGcInputs[i];
++      pad.button |= in.button;
++      if (in.trigger == 1) pad.trigger_l = 255;
++      else if (in.trigger == 2) pad.trigger_r = 255;
++      else if (in.trigger == 3) pad.trigger_l = std::max<uint8_t>(pad.trigger_l, 80);   // past Melee's shield threshold, no click
++    }
 +    auto axis = [](s32 v) {
 +      if (std::abs(v) < 4000) return int8_t(0);
 +      return int8_t(std::clamp(int(v) * 80 / 32767, -80, 80));
@@ -3652,8 +3694,6 @@ index 0000000..a1b00c2
 +    const HidAnalogStickState l = padGetStickPos(&pads[port], 0), r = padGetStickPos(&pads[port], 1);
 +    pad.stick_x = axis(l.x); pad.stick_y = axis(l.y);
 +    pad.sub_x = axis(r.x); pad.sub_y = axis(r.y);
-+    if (b & HidNpadButton_ZL) { pad.button |= 0x0040; pad.trigger_l = 255; }
-+    if (b & HidNpadButton_ZR) { pad.button |= 0x0020; pad.trigger_r = 255; }
 +  }
 +  if (g_sweep) sweep_inputs(out);
 +}
@@ -4138,6 +4178,8 @@ index 0000000..a1b00c2
 +}
 +void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
 +  if (!slippi_mode) return;
++  static const bool recording = ::config_value("slippireplays") != "0";   // Options: Slippi replays
++  if (!recording) return;
 +  if (command == 0x36) {
 +    write_replay_recording();
 +    // Game Start payload (no command byte): 0x1A3 major scene, 0x2BD the online match id, 0x2F0 the game number.
@@ -4376,7 +4418,7 @@ index 0000000..a1b00c2
 +  // other launch).
 +  if (std::getenv("MU_TEXTURE_PACKS")) gx::texpack::start_decoders();
 +#endif
-+  log("Smash Melee Switch 2 v" MU_APP_VERSION " (build 134, threaded graphics + sound, widescreen, 20XX)");
++  log("Smash Melee Switch 2 v" MU_APP_VERSION " (build 144, threaded graphics + sound, widescreen, 20XX)");
 +  if (!g_moved_note.empty()) log("%s", g_moved_note.c_str());
 +  // The call trace slows the game to a crawl (a flushed SD write per call): only on request.
 +  if (FILE* on = std::fopen(MU_SD_DIR "/trace.on", "r")) {
@@ -4674,7 +4716,7 @@ index 0000000..a1b00c2
 +  if (FILE* f = std::fopen(MU_LOG_DIR "/launches.txt", "a")) {
 +    const time_t now = std::time(nullptr);
 +    char when[32]; std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-+    std::fprintf(f, "%s %s (v" MU_APP_VERSION ", build 134)\n", when, what);
++    std::fprintf(f, "%s %s (v" MU_APP_VERSION ", build 144)\n", when, what);
 +    std::fclose(f);
 +  }
 +}
@@ -4775,7 +4817,7 @@ index 0000000..a1b00c2
 +    present();
 +  }
 +  // The options screen: its background, with the pieces for the current state laid over it.
-+  std::vector<uint8_t> opt_bg_px;
++  std::vector<uint8_t> opt_bg_px, ctl_bg_px;
 +  void blit(const OptSprite& s, int x0, int y0) {
 +    std::vector<uint8_t> px(size_t(s.w) * s.h * 4);
 +    uLongf size = uLongf(px.size());
@@ -4808,6 +4850,35 @@ index 0000000..a1b00c2
 +      blit(v, opt_value_cx - v.w / 2, y - v.h / 2);
 +    }
 +    blit(opt_desc[selected], 640 - opt_desc[selected].w / 2, opt_desc_y - opt_desc[selected].h / 2);
++    present();
++  }
++  // The Controls screen: player tabs, every GameCube input with the Switch button that gives it.
++  void show_controls(int player, const int map[13], int selected, bool capturing) {
++    if (!open) return;
++    if (ctl_bg_px.empty()) {
++      ctl_bg_px.resize(1280u * 720u * 3u);
++      uLongf size = uLongf(ctl_bg_px.size());
++      if (uncompress(ctl_bg_px.data(), &size, ctl_bg, uLong(sizeof ctl_bg)) != Z_OK) std::fill(ctl_bg_px.begin(), ctl_bg_px.end(), 51);
++    }
++    pixels.resize(1280u * 720u * 4u);
++    for (size_t i = 0; i < 1280u * 720u; ++i) {
++      pixels[i * 4] = ctl_bg_px[i * 3]; pixels[i * 4 + 1] = ctl_bg_px[i * 3 + 1]; pixels[i * 4 + 2] = ctl_bg_px[i * 3 + 2]; pixels[i * 4 + 3] = 255;
++    }
++    for (int p = 0; p < 4; ++p) {
++      const OptSprite& t = p == player ? ctl_tab_sel[p] : ctl_tab[p];
++      blit(t, 640 - 300 + p * 150 + 5, ctl_tab_y - t.h / 2);
++    }
++    for (int row = 0; row < ctl_rows; ++row) {
++      const int x = ctl_row_x[row], y = ctl_row_y[row], chip_cx = x + ctl_card_w - 74;
++      if (row == selected) {
++        blit(ctl_band, x + 10, y - ctl_band.h / 2);
++        blit(ctl_label[row], x + 24, y - ctl_label[row].h / 2);
++      }
++      if (row == selected && capturing) { blit(ctl_capture, x + ctl_card_w - 14 - ctl_capture.w, y - ctl_capture.h / 2); continue; }
++      const OptSprite& v = row == selected ? ctl_value_sel[map[row]] : ctl_value[map[row]];
++      blit(v, chip_cx - v.w / 2, y - v.h / 2);
++    }
++    if (selected == ctl_light_row) blit(ctl_light_desc, 640 - ctl_light_desc.w / 2, ctl_desc_y - ctl_light_desc.h / 2);
 +    present();
 +  }
 +  void black() { pixels.assign(1280u * 720u * 4u, 0); for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255; present(); }
@@ -4858,6 +4929,50 @@ index 0000000..a1b00c2
 +// The options screen (X on the picker): rumble, tap jump, scale and logging, saved to config.ini
 +// as they change. The game reads them when it starts, which is after the picker.
 +// Rows: 0 rumble, 1 tap jump, 2 scale, 3 logging, 4 HD textures. Values index opt_value: 0 On, 1 Off, 2.. scales.
++// The Controls screen. L/R picks the player, the D-pad or stick the row; A then waits for the Switch
++// button to use (pressed on any controller), Y clears the row, X restores the player's defaults.
++void controls_menu(PadState& pad, Screen& screen) {
++  using namespace switch_host;
++  int map[4][13];
++  for (int p = 0; p < 4; ++p) load_controls(p, map[p]);
++  int player = 0, selected = 0; bool capturing = false, redraw = true;
++  auto save = [&] { set_config_value(("controls" + std::to_string(player + 1)).c_str(), controls_text(map[player]).c_str());
++                    std::memcpy(g_controls[player], map[player], sizeof map[player]); };
++  while (appletMainLoop()) {
++    padUpdate(&pad);
++    const u64 down = padGetButtonsDown(&pad), held = padGetButtons(&pad);
++    if (capturing) {
++      // Wait for every button to be let go (the A that started this), then take the next one pressed.
++      static bool armed = false;
++      if (!(held & 0xFFFF)) armed = true;
++      else if (armed && (down & 0xFFFF)) {
++        for (int k = 0; k < 16; ++k) if (down & kSwitchButtons[k]) { map[player][selected] = k; break; }
++        save(); capturing = false; armed = false; redraw = true;
++      }
++      if (redraw) { screen.show_controls(player, map[player], selected, capturing); redraw = false; }
++      else screen.present();
++      continue;
++    }
++    if (down & (HidNpadButton_B | HidNpadButton_Plus)) break;
++    if (down & HidNpadButton_L) { player = (player + 3) % 4; redraw = true; }
++    if (down & HidNpadButton_R) { player = (player + 1) % 4; redraw = true; }
++    // Cards side by side (options_art.h ctl_card_rows): up and down within a card, left and right to the
++    // next card, keeping the place in it where that card has one.
++    int card = 0, pos = 0;
++    for (int c = 0; c < ctl_cards; ++c) for (int k = 0; k < 5; ++k) if (ctl_card_rows[c][k] == selected) { card = c; pos = k; }
++    auto rows_in = [](int c) { int n = 0; while (n < 5 && ctl_card_rows[c][n] >= 0) ++n; return n; };
++    if (down & HidNpadButton_AnyUp) { pos = (pos + rows_in(card) - 1) % rows_in(card); redraw = true; }
++    if (down & HidNpadButton_AnyDown) { pos = (pos + 1) % rows_in(card); redraw = true; }
++    if (down & HidNpadButton_AnyLeft) { card = (card + ctl_cards - 1) % ctl_cards; pos = std::min(pos, rows_in(card) - 1); redraw = true; }
++    if (down & HidNpadButton_AnyRight) { card = (card + 1) % ctl_cards; pos = std::min(pos, rows_in(card) - 1); redraw = true; }
++    selected = ctl_card_rows[card][pos];
++    if (down & HidNpadButton_A) { capturing = true; redraw = true; }
++    if (down & HidNpadButton_Y) { map[player][selected] = kNone; save(); redraw = true; }
++    if (down & HidNpadButton_X) { std::memcpy(map[player], kDefaultControls, sizeof kDefaultControls); save(); redraw = true; }
++    if (redraw) { screen.show_controls(player, map[player], selected, capturing); redraw = false; }
++    else screen.present();
++  }
++}
 +void options_menu(PadState& pad, Screen& screen) {
 +  static const char* const kScales[] = {"1", "1.5", "2", "3", "4"};
 +  auto number = [](const char* key, double fallback) {
@@ -4865,7 +4980,7 @@ index 0000000..a1b00c2
 +    char* end = nullptr; const double d = v.empty() ? fallback : std::strtod(v.c_str(), &end);
 +    return end && end != v.c_str() ? d : fallback;
 +  };
-+  int value[5];
++  int value[7];
 +  value[0] = number("rumble", 0) > 0 ? 0 : 1;
 +  value[1] = number("tapjump", 1) != 0 ? 0 : 1;
 +  const double scale = number("scale", 4);
@@ -4874,6 +4989,8 @@ index 0000000..a1b00c2
 +  value[2] = 2 + s;
 +  value[3] = number("logging", 0) != 0 ? 0 : 1;
 +  value[4] = number("hdtextures", 0) != 0 ? 0 : 1;
++  value[5] = number("slippireplays", 1) != 0 ? 0 : 1;
++  value[6] = 7;   // "Set up": opens the Controls screen
 +  int selected = 0; bool redraw = true;
 +  while (appletMainLoop()) {
 +    padUpdate(&pad);
@@ -4882,7 +4999,10 @@ index 0000000..a1b00c2
 +    if (down & HidNpadButton_AnyUp) { selected = (selected + opt_rows - 1) % opt_rows; redraw = true; }
 +    if (down & HidNpadButton_AnyDown) { selected = (selected + 1) % opt_rows; redraw = true; }
 +    const int step = (down & HidNpadButton_AnyRight) ? 1 : (down & HidNpadButton_AnyLeft) ? -1 : (down & HidNpadButton_A) ? 1 : 0;
-+    if (step) {
++    if (step && selected == 6) {
++      if (step > 0) controls_menu(pad, screen);
++      redraw = true;
++    } else if (step) {
 +      if (selected == 2) {
 +        const int i = std::clamp(value[2] - 2 + step, 0, 4);
 +        value[2] = 2 + i; set_config_value("scale", kScales[i]);
@@ -4893,6 +5013,7 @@ index 0000000..a1b00c2
 +        if (selected == 1) set_config_value("tapjump", on ? "1" : "0");
 +        if (selected == 3) set_config_value("logging", on ? "1" : "0");
 +        if (selected == 4) set_config_value("hdtextures", on ? "1" : "0");
++        if (selected == 5) set_config_value("slippireplays", on ? "1" : "0");
 +      }
 +      redraw = true;
 +    }
@@ -5000,6 +5121,7 @@ index 0000000..a1b00c2
 +int main(int, char**) {
 +  move_old_folder();
 +  move_logs();
++  for (int p = 0; p < 4; ++p) switch_host::load_controls(p, switch_host::g_controls[p]);
 +  g_prog_cleanup = mu_thread_start(remove_old_program_binaries, nullptr, -2, 256u << 10);
 +  std::error_code ec;
 +  // Keep the logs of the two runs before this one (boot.1.log, boot.2.log, and gl.*): a launch that

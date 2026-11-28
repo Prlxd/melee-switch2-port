@@ -113,4 +113,8 @@ for x in range(S*K):
     a=min(1,x/(30*K),(S*K-x)/(30*K)); c=tuple(int(BG[i]+(WH[i]-BG[i])*a) for i in range(3)); d.d.line([(x,167*K),(x,169*K)],fill=c)
 d.text((S/2,90),'M',F('Medium',47),WH,'mm')
 d.text((S/2,192),'MELEE',F('Medium',37),WH,'mm'); d.text((S/2,226),'SWITCH 2',F('Medium',21),CY,'mm')
-done(im,(256,256)).save(os.path.join(HERE,'icon.jpg'),quality=97)
+# The NRO icon: art/icon.jpg when there is one (256x256), otherwise the one drawn here.
+if os.path.exists(os.path.join(HERE,'art','icon.jpg')):
+    Image.open(os.path.join(HERE,'art','icon.jpg')).convert('RGB').resize((256,256),Image.LANCZOS).save(os.path.join(HERE,'icon.jpg'),quality=97)
+else:
+    done(im,(256,256)).save(os.path.join(HERE,'icon.jpg'),quality=97)
